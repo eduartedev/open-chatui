@@ -9,10 +9,10 @@
         "esModuleInterop": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
-        "types": ["vite/client", "node", "@vgpu/wgsl/wgsl-types"],
+        "types": ["vite/client", "node"],
         "paths": {
             "@/*": ["./resources/js/*"]
         }
     },
-    "include": ["resources/js/**/*.ts", "vite.config.ts", "svelte.config.js"]
+    "include": ["resources/js/**/*.ts", "resources/js/**/*.svelte", "vite.config.ts", "svelte.config.js"]
 }

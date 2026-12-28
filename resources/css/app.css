@@ -6,9 +6,79 @@
 @source not '../../storage';
 @source not '../../target';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+
+    --color-surface: #f4f4f5;
+    --color-surface-muted: #fafafa;
+    --color-panel: #ffffff;
+    --color-border: #e4e4e7;
+    --color-ink: #18181b;
+    --color-ink-muted: #71717a;
+    --color-ink-faint: #a1a1aa;
+    --color-accent: #18181b;
+    --color-accent-ink: #fafafa;
+}
+
+@layer base {
+    html.dark {
+        color-scheme: dark;
+        --color-surface: #09090b;
+        --color-surface-muted: #18181b;
+        --color-panel: #27272a;
+        --color-border: #3f3f46;
+        --color-ink: #fafafa;
+        --color-ink-muted: #a1a1aa;
+        --color-ink-faint: #71717a;
+        --color-accent: #fafafa;
+        --color-accent-ink: #18181b;
+    }
+
+    body {
+        @apply bg-[var(--color-surface)] text-[var(--color-ink)] antialiased;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--color-ink-muted);
+        outline-offset: 2px;
+    }
+}
+
+@layer components {
+    .markdown {
+        @apply space-y-2 text-sm leading-relaxed;
+    }
+
+    .markdown :where(p) {
+        @apply whitespace-pre-wrap;
+    }
+
+    .markdown :where(pre) {
+        @apply relative overflow-x-auto rounded-lg bg-zinc-900 p-3 text-xs text-zinc-100;
+    }
+
+    .markdown :where(code):not(:where(pre *)) {
+        @apply rounded bg-zinc-200 px-1 py-0.5 text-[0.85em] dark:bg-zinc-800;
+    }
+
+    .markdown :where(a) {
+        @apply text-sky-600 underline underline-offset-2 dark:text-sky-400;
+    }
+
+    .markdown :where(ul, ol) {
+        @apply ml-5 list-outside;
+    }
+
+    .markdown :where(ul) {
+        @apply list-disc;
+    }
+
+    .markdown :where(ol) {
+        @apply list-decimal;
+    }
 }
