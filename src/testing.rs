@@ -21,6 +21,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_envs([
             ("APP_ENV", "testing"),
             ("APP_DEBUG", "true"),
+            ("AUTH_REQUIRED", "false"),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
@@ -36,4 +37,5 @@ pub fn configure() -> ApplicationBuilder {
         ])
         .with_env("DATABASE_URL", database_url)
         .refresh_database()
+        .seed_once(crate::seeders::local_owner)
 }
