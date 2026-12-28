@@ -1,30 +1,45 @@
-# Laravel for Rust Application
+# Open ChatUI Light
 
-This is a full-stack Laravel for Rust application with an Inertia + Svelte 5 + TypeScript + Tailwind frontend.
+Lightweight Open WebUI clone built with Laravel for Rust, Inertia, Svelte 5, TypeScript, and Tailwind. Intended for local use against OpenAI-compatible APIs (e.g. [Strata](https://github.com/mach10x/strata), Ollama).
 
 ## Project Layout
 
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
 - `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
-- `src/http/handlers/` — Request handlers organized by resource.
-- `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
-- `src/models/` — Database models and factories.
-- `src/config/` — Application configuration structs.
+- `src/http/handlers/` — `chats/`, `providers.rs`, `auth/`, `home.rs` (resource-oriented handlers).
+- `src/http/middleware/` — `HandleInertiaRequests`, `authenticate_when_required`.
+- `src/models/` — `User`, `Provider`, `Chat`, `Message` (factory and policy in the same file as each model).
+- `src/actions/chat/` — Message send and streaming logic.
+- `src/services/llm/` — OpenAI-compatible HTTP client.
+- `src/services/tools/` — Tool registry (empty placeholder for future work).
+- `src/support/` — `owner` (Local Owner), `local_llm_url` (normalizes `/v1` on base URLs).
+- `src/config/` — Application configuration, including `auth.rs` (`AUTH_REQUIRED`).
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
-- `resources/js/pages/` — Inertia Svelte page components (`.svelte`).
-- `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `resources/js/pages/` — Inertia Svelte pages: `Chats/`, `Settings/Providers/`, `Auth/`.
+- `resources/js/components/` & `resources/js/layouts/` — Shared UI.
+- `tests/` — Feature tests: `chats`, `providers`, `models`, `auth`, `auth_toggle`, `tools`, `welcome`, `api`.
 
 ## Commands
 
-- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
-- Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
+- First-time setup: `cp .env.example .env`, `cargo run -- key:generate`, `cargo run -- migrate`, `cargo run -- db:seed`, `npm install`.
+- Development: `npm run dev` (server + Vite; recommended on Windows). Also `npm run dev:full` (server + queue + Vite), `npm run dev:queue` (queue only).
+- Run tests: `cargo test` (filter by name, e.g. `cargo test chats`), `npm run types:check`.
+- Run app commands: `cargo run -- <command>` (e.g. `laravel route:list`, `migrate`), or `laravel <command>` if the CLI is installed.
 - Lint Rust: `cargo clippy --all-targets`
 - Format Rust: `cargo fmt`
-- Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+
+## Domain rules
+
+- **Provider API keys** are encrypted at rest (`Encrypted<String>`). Never expose `api_key` in Inertia props or in serialized `Provider` JSON.
+- **`AUTH_REQUIRED=false` (default)** — No login; chat routes use the seeded Local Owner (`local@open-chatui.local`) via `current_owner()`. **`AUTH_REQUIRED=true`** — Login/register required on chat routes.
+- **Base URLs** — Accept local hosts with or without a `/v1` suffix; normalize with `local_llm_url` before calling the LLM client.
+- **Ollama** — Empty API key or `none`; do not send an `Authorization` header.
+- **Chat streaming** — Assistant replies use SSE; `POST /chats/{chat}/messages` uses a long request timeout.
+- **Tools / MCP / web / roadmap** — Do not wire full tool execution unless requested; keep `src/services/tools/` as the extension point.
 
 ## Conventions
 
