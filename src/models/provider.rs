@@ -14,6 +14,23 @@ pub enum ProviderDriver {
     OpenaiCompatible,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
+pub struct ProviderCapabilities {
+    pub streaming: bool,
+    pub tools: bool,
+    pub vision: bool,
+}
+
+impl Default for ProviderCapabilities {
+    fn default() -> Self {
+        Self {
+            streaming: true,
+            tools: false,
+            vision: false,
+        }
+    }
+}
+
 #[model]
 pub struct Provider {
     pub id: u64,
@@ -25,6 +42,8 @@ pub struct Provider {
     pub api_key: Encrypted<String>,
     #[default]
     pub models: db::Json<Vec<String>>,
+    #[default]
+    pub capabilities: ProviderCapabilities,
     #[default]
     pub enabled: bool,
     pub created_at: Timestamp,
@@ -83,6 +102,7 @@ impl ProviderFactory {
             base_url: "https://api.openai.com/v1",
             api_key: "sk-test-key",
             models: db::Json(vec!["gpt-4o-mini".into()]),
+            capabilities: ProviderCapabilities::default(),
         })
     }
 

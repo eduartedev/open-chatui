@@ -1,4 +1,5 @@
 use laravel::auth::{Access, policy};
+use laravel::db;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -15,12 +16,27 @@ pub enum MessageRole {
     Tool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageStatus {
+    Pending,
+    Streaming,
+    Complete,
+    Error,
+    Cancelled,
+}
+
 #[model]
 pub struct Message {
     pub id: u64,
     pub chat_id: u64,
     pub role: MessageRole,
     pub content: String,
+    #[default]
+    pub status: MessageStatus,
+    pub error: Option<String>,
+    #[default]
+    pub meta: db::Json<serde_json::Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -76,6 +92,8 @@ impl MessageFactory {
             chat: Chat::factory(),
             role: MessageRole::User,
             content: fake.paragraph(),
+            status: MessageStatus::Complete,
+            meta: db::Json(serde_json::json!({})),
         })
     }
 
@@ -89,5 +107,17 @@ impl MessageFactory {
 
     pub fn tool(self) -> Self {
         self.state(|message, _| message.role(MessageRole::Tool))
+    }
+
+    pub fn streaming(self) -> Self {
+        self.state(|message, _| message.status(MessageStatus::Streaming))
+    }
+
+    pub fn errored(self) -> Self {
+        self.state(|message, _| {
+            message
+                .status(MessageStatus::Error)
+                .error(Some("generation failed".to_string()))
+        })
     }
 }
