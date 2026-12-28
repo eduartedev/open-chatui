@@ -1,6 +1,6 @@
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn the_welcome_page_renders(app: Application) {
-    app.get("/").await.assert_ok();
+async fn the_root_redirects_to_chats(app: Application) {
+    app.get("/").await.assert_redirect_to("/chats");
 }

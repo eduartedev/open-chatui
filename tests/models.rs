@@ -1,5 +1,6 @@
 use app::models::{
-    Chat, ChatPolicy, Message, MessagePolicy, MessageRole, Provider, ProviderDriver, ProviderPolicy, User,
+    Chat, ChatPolicy, ChatSettings, Message, MessagePolicy, MessageRole, MessageStatus, Provider, ProviderCapabilities,
+    ProviderDriver, ProviderPolicy, User,
 };
 use laravel::db;
 use laravel::prelude::*;
@@ -16,6 +17,7 @@ async fn provider_factory_creates_owned_provider(_app: Application) -> laravel::
     assert!(provider.enabled);
     assert_eq!(&*provider.api_key, "sk-test-key");
     assert_eq!(provider.models.0, vec!["gpt-4o-mini".to_string()]);
+    assert_eq!(provider.capabilities, ProviderCapabilities::default());
 
     Ok(())
 }
@@ -86,9 +88,25 @@ async fn message_factory_supports_role_states(_app: Application) -> laravel::Res
     let tool = Message::factory().tool().for_(Message::chat, &chat).create().await?;
 
     assert_eq!(user_message.role, MessageRole::User);
+    assert_eq!(user_message.status, MessageStatus::Complete);
     assert_eq!(assistant.role, MessageRole::Assistant);
     assert_eq!(system.role, MessageRole::System);
     assert_eq!(tool.role, MessageRole::Tool);
+
+    let streaming = Message::factory()
+        .streaming()
+        .for_(Message::chat, &chat)
+        .create()
+        .await?;
+    assert_eq!(streaming.status, MessageStatus::Streaming);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn chat_settings_default_is_empty(_app: Application) -> laravel::Result<()> {
+    let chat = Chat::factory().create().await?;
+    assert_eq!(chat.settings, ChatSettings::default());
 
     Ok(())
 }
