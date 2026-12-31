@@ -2,6 +2,7 @@
     import { Form } from '@inertiajs/svelte';
 
     import ProviderModelPicker from '../../../components/settings/ProviderModelPicker.svelte';
+    import type { ProviderModel } from '../../../types/provider';
     import ChatLayout from '../../../layouts/ChatLayout.svelte';
 
     type ChatSummary = {
@@ -14,7 +15,7 @@
     type ProviderSummary = {
         id: number;
         name: string;
-        models: string[];
+        models: ProviderModel[];
         enabled: boolean;
     };
 

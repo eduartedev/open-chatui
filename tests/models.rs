@@ -1,8 +1,8 @@
 use app::models::{
     Attachment, AttachmentKind, AttachmentPolicy, Chat, ChatPolicy, ChatSettings, Message, MessagePolicy, MessageRole,
-    MessageStatus, Provider, ProviderCapabilities, ProviderDriver, ProviderPolicy, User,
+    MessageStatus, Provider, ProviderCapabilities, ProviderDriver, ProviderModel, ProviderModels, ProviderPolicy,
+    User,
 };
-use laravel::db;
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -16,7 +16,13 @@ async fn provider_factory_creates_owned_provider(_app: Application) -> laravel::
     assert_eq!(provider.driver, ProviderDriver::OpenaiCompatible);
     assert!(provider.enabled);
     assert_eq!(&*provider.api_key, "sk-test-key");
-    assert_eq!(provider.models.0, vec!["gpt-4o-mini".to_string()]);
+    assert_eq!(
+        &*provider.models,
+        &[ProviderModel {
+            name: "gpt-4o-mini".into(),
+            vision: None,
+        }][..],
+    );
     assert_eq!(provider.capabilities, ProviderCapabilities::default());
 
     Ok(())
@@ -142,12 +148,23 @@ async fn deleting_a_chat_cascades_to_messages(app: Application) -> laravel::Resu
 #[laravel::test]
 async fn provider_models_json_round_trips(_app: Application) -> laravel::Result<()> {
     let provider = Provider::factory()
-        .state(|provider, _| provider.models(db::Json(vec!["gpt-4o".into(), "gpt-4o-mini".into()])))
+        .state(|provider, _| {
+            provider.models(ProviderModels(vec![
+                ProviderModel {
+                    name: "gpt-4o".into(),
+                    vision: None,
+                },
+                ProviderModel {
+                    name: "gpt-4o-mini".into(),
+                    vision: None,
+                },
+            ]))
+        })
         .create()
         .await?;
 
     let reloaded = Provider::find_or_fail(provider.id).await?;
-    assert_eq!(reloaded.models.0, vec!["gpt-4o".to_string(), "gpt-4o-mini".to_string()]);
+    assert_eq!(reloaded.models, provider.models);
 
     Ok(())
 }

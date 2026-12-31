@@ -1,5 +1,6 @@
 <script lang="ts">
     import { xsrfToken } from '../../lib/csrf';
+    import type { ProviderModel } from '../../types/provider';
 
     type Props = {
         baseUrl: string;
@@ -16,7 +17,7 @@
     }: Props = $props();
 
     let apiKey = $state('');
-    let available = $state<string[]>([]);
+    let available = $state<ProviderModel[]>([]);
     let loading = $state(false);
     let error = $state('');
 
@@ -51,7 +52,7 @@
             });
 
             const payload = (await response.json()) as {
-                models?: string[];
+                models?: ProviderModel[];
                 errors?: Record<string, string[]>;
                 message?: string;
             };
@@ -110,14 +111,19 @@
     {#if available.length > 0}
         <fieldset class="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-zinc-200 p-3">
             <legend class="px-1 text-xs uppercase tracking-wide text-zinc-500">Elige modelos</legend>
-            {#each available as model (model)}
+            {#each available as entry (entry.name)}
                 <label class="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 hover:bg-zinc-50">
                     <input
                         type="checkbox"
-                        checked={selectedModels.includes(model)}
-                        onchange={() => toggle(model)}
+                        checked={selectedModels.includes(entry.name)}
+                        onchange={() => toggle(entry.name)}
                     />
-                    <span class="font-mono text-xs">{model}</span>
+                    <span class="font-mono text-xs">
+                        {entry.name}
+                        {#if entry.vision === true}
+                            <span class="text-zinc-500"> · visión</span>
+                        {/if}
+                    </span>
                 </label>
             {/each}
         </fieldset>

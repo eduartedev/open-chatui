@@ -1,5 +1,6 @@
 <script lang="ts">
     import ChatLayout from '../../layouts/ChatLayout.svelte';
+    import type { ProviderModel } from '../../types/provider';
 
     type ChatSummary = {
         id: number;
@@ -11,7 +12,7 @@
     type ProviderSummary = {
         id: number;
         name: string;
-        models: string[];
+        models: ProviderModel[];
         enabled: boolean;
     };
 

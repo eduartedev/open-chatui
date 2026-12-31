@@ -1,5 +1,5 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::{PreventRequestForgery, Timeout};
+use laravel::http::middleware::{LimitUploads, PreventRequestForgery, Timeout};
 use laravel::prelude::*;
 use laravel::routing::{Action, resource};
 use laravel::time::ToSpan;
@@ -25,7 +25,8 @@ pub fn routes(route: &mut Router) {
         resource!(chats).except([Action::Create, Action::Edit]);
         route
             .post("/chats/{chat}/messages", chats::messages::store)
-            .middleware(Timeout::after(30.minutes()));
+            .middleware(Timeout::after(30.minutes()))
+            .middleware(LimitUploads::megabytes(220));
 
         route.prefix("/settings").group(|route| {
             route.post("/providers/discover-models", providers::discover_models);

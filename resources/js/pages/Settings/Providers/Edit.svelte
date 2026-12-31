@@ -2,6 +2,7 @@
     import { Form } from '@inertiajs/svelte';
 
     import ProviderModelPicker from '../../../components/settings/ProviderModelPicker.svelte';
+    import { providerModelNames, type ProviderModel } from '../../../types/provider';
     import ChatLayout from '../../../layouts/ChatLayout.svelte';
 
     type ChatSummary = {
@@ -14,7 +15,7 @@
     type ProviderSummary = {
         id: number;
         name: string;
-        models: string[];
+        models: ProviderModel[];
         enabled: boolean;
     };
 
@@ -22,7 +23,7 @@
         id: number;
         name: string;
         base_url: string;
-        models: string[];
+        models: ProviderModel[];
         enabled: boolean;
     };
 
@@ -37,11 +38,11 @@
     } = $props();
 
     let baseUrl = $state(provider.base_url);
-    let selectedModels = $state<string[]>([...provider.models]);
+    let selectedModels = $state<string[]>(providerModelNames(provider.models));
 
     $effect(() => {
         baseUrl = provider.base_url;
-        selectedModels = [...provider.models];
+        selectedModels = providerModelNames(provider.models);
     });
 </script>
 

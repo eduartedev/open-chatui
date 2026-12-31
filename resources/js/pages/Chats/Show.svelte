@@ -5,6 +5,7 @@
     import Composer from '../../components/chat/Composer.svelte';
     import MessageList from '../../components/chat/MessageList.svelte';
     import { xsrfToken } from '../../lib/csrf';
+    import { providerModelNames, type ProviderModel } from '../../types/provider';
 
     type ChatSettings = {
         system_prompt?: string | null;
@@ -22,7 +23,7 @@
     type ProviderSummary = {
         id: number;
         name: string;
-        models: string[];
+        models: ProviderModel[];
         enabled: boolean;
     };
 
@@ -69,6 +70,11 @@
 
     const layoutProviders = $derived(providers.filter((provider) => provider.enabled));
     const editProvider = $derived(layoutProviders.find((provider) => provider.id === editProviderId));
+    const editModelOptions = $derived(
+        providerModelNames(editProvider?.models ?? []).length > 0
+            ? providerModelNames(editProvider?.models ?? [])
+            : [editModel],
+    );
 
     $effect(() => {
         messages = initialMessages;
@@ -343,7 +349,7 @@
                         class="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2"
                         bind:value={editModel}
                     >
-                        {#each editProvider?.models ?? [editModel] as option}
+                        {#each editModelOptions as option}
                             <option value={option}>{option}</option>
                         {/each}
                     </select>

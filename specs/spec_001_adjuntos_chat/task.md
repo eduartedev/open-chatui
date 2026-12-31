@@ -26,25 +26,25 @@ Marcar `[x]` solo cuando se cumpla su línea **Hecho cuando:**.
 
 ## Fase B — Clasificación y extracción (sin LLM)
 
-- [ ] **T03 — Detectar tipo admitido**
+- [x] **T03 — Detectar tipo admitido**
   - RF: RF-07, RF-08, RF-09, RF-12
   - Depende de: —
   - En `src/services/attachments/`: PNG, JPEG, WebP y GIF por contenido; PDF por contenido; texto plano por extensión cerrada (txt, md, csv, json y código fuente). BMP y el resto no se admiten.
   - Hecho cuando: tests unitarios aceptan un PNG real y un `.txt`, y rechazan un `.exe` y un BMP; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T04 — Leer texto plano del adjunto**
+- [x] **T04 — Leer texto plano del adjunto**
   - RF: RF-08, RF-11, RF-35
   - Depende de: T03
   - Extraer el texto completo de un archivo de texto admitido, sin recortar a 32 000 caracteres.
   - Hecho cuando: un test lee un `.txt` de más de 32 000 caracteres y obtiene el contenido entero; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T05 — Extraer texto de PDF**
+- [x] **T05 — Extraer texto de PDF**
   - RF: RF-09, RF-11, RF-12
   - Depende de: T03
   - Añadir la crate de extracción de texto PDF. PDF con texto → texto usable. PDF sin texto extraíble → no cumple. Sin OCR.
   - Hecho cuando: un test extrae texto de un PDF fixture con texto y marca como no usable un PDF fixture sin texto; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T06 — Action `accept_attachments` (tamaño, tipo, PDF, persistencia)**
+- [x] **T06 — Action `accept_attachments` (tamaño, tipo, PDF, persistencia)**
   - RF: RF-03, RF-07, RF-08, RF-09, RF-12, RF-13, RF-16
   - Depende de: T02, T04, T05
   - Clasificar cada archivo. Más de 20 MiB, tipo no admitido o PDF sin texto: no se persiste y no se marca para el modelo. Tipo y tamaño válidos: guardar bytes en disco `local` y fila `attachments` con `extracted_text` cuando aplique. Devolver lista de omitidos con motivo.
@@ -54,19 +54,19 @@ Marcar `[x]` solo cuando se cumpla su línea **Hecho cuando:**.
 
 ## Fase C — Envío HTTP del mensaje
 
-- [ ] **T07 — `LimitUploads` y tope de 10 en la ruta de mensajes**
+- [x] **T07 — `LimitUploads` y tope de 10 en la ruta de mensajes**
   - RF: RF-02, RF-03, RF-33
   - Depende de: —
   - En `POST /chats/{chat}/messages`, subir el límite multipart por encima de 10 × 20 MiB. El handler se queda con los 10 primeros archivos y registra el aviso de exceso.
   - Hecho cuando: un POST multipart con un archivo de más de 16 MB ya no responde 413 por el límite por defecto; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T08 — `messages::store` acepta texto opcional y archivos**
+- [x] **T08 — `messages::store` acepta texto opcional y archivos**
   - RF: RF-01, RF-04, RF-05, RF-06, RF-34
   - Depende de: T06, T07
   - Multipart: texto escrito sigue con tope 32 000. Texto vacío permitido si hay adjuntos usables. Sin texto y sin adjuntos usables: no crear mensaje ni llamar al modelo. Seguir autorizando dueño y rate limit actuales.
   - Hecho cuando: tests HTTP cubren solo-adjuntos (crea mensaje) y envío vacío (no crea mensaje); un texto de 32 001 caracteres sigue en 422; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T09 — Título del chat si el primer mensaje es solo adjuntos**
+- [x] **T09 — Título del chat si el primer mensaje es solo adjuntos**
   - RF: RF-05
   - Depende de: T08
   - Si no hay texto, el título automático usa el nombre visible del primer adjunto aceptado, recortado a 60 caracteres.
@@ -76,31 +76,31 @@ Marcar `[x]` solo cuando se cumpla su línea **Hecho cuando:**.
 
 ## Fase D — Visión y cliente LLM
 
-- [ ] **T10 — Mensaje de completion con partes de texto e imagen**
+- [x] **T10 — Mensaje de completion con partes de texto e imagen**
   - RF: RF-10, RF-30, RF-31
   - Depende de: —
   - Ampliar el tipo de mensaje del cliente LLM para poder llevar texto y, cuando corresponda, imagen. El envío solo-texto actual debe seguir funcionando.
   - Hecho cuando: los tests actuales de chat (`tests/chats.rs`) siguen pasando y un test del cliente arma un payload con parte de imagen; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T11 — Consultar al modelo si admite visión**
+- [x] **T11 — Consultar al modelo si admite visión**
   - RF: RF-27, RF-28, RF-29
   - Depende de: T10
   - Obtener la visión del modelo del chat vía el provider, solo en URL local/privada. Si no se puede obtener, tratar como “no enviar imágenes”. No usar `capabilities.vision` por defecto ni heurística por nombre.
   - Hecho cuando: con `client::fake`, un modelo que declara visión devuelve verdadero, uno que declara que no devuelve falso, y un fallo de consulta devuelve desconocido; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T12 — Discovery asocia visión por modelo**
+- [x] **T12 — Discovery asocia visión por modelo**
   - RF: RF-27, RF-32
   - Depende de: T11
   - Migrar `providers.models` a lista `{ name, vision }`. Discovery rellena visión cuando el provider la entrega. Adaptar alta/edición de providers y tests existentes que asumen `Vec<String>`. Sin interruptor manual de visión en Settings.
   - Hecho cuando: `tests/providers.rs` crea y descubre modelos con el nuevo formato; una URL no local sigue rechazada; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T13 — `send_message` incluye adjuntos en la petición**
+- [x] **T13 — `send_message` incluye adjuntos en la petición**
   - RF: RF-10, RF-11, RF-12, RF-14, RF-15, RF-28, RF-31, RF-35
   - Depende de: T08, T10, T11
   - Armar el historial: texto escrito + `extracted_text` de adjuntos aún existentes. Imágenes solo si el modelo admite visión. Imagen válida sin visión: se persiste, no va al modelo, hay aviso. Turnos posteriores reutilizan adjuntos no borrados.
   - Hecho cuando: tests con `client::fake` afirman que la petición lleva imagen si hay visión, no la lleva si no hay visión o es desconocida, y lleva el texto extraído completo; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T14 — Avisos de omitidos en el flujo SSE**
+- [x] **T14 — Avisos de omitidos en el flujo SSE**
   - RF: RF-13, RF-14, RF-26, RF-29, RF-33
   - Depende de: T13
   - El servidor informa archivos no enviados al modelo y el exceso de 10, con motivo de alto nivel, en el mismo flujo de envío (no flash Inertia).

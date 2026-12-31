@@ -1,5 +1,4 @@
 use laravel::auth::Auth;
-use laravel::db;
 use laravel::http::StatusCode;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
@@ -7,7 +6,9 @@ use laravel::prelude::*;
 use laravel::validation::Sometimes;
 use serde_json::json;
 
-use crate::models::{Chat, Provider, ProviderCapabilities, ProviderDriver, ProviderPolicy, User};
+use crate::models::{
+    Chat, Provider, ProviderCapabilities, ProviderDriver, ProviderModel, ProviderModels, ProviderPolicy, User,
+};
 use crate::services::llm::{list_openai_compatible_models, normalize_openai_compatible_base_url};
 use crate::support::local_llm_url::ensure_local_llm_base_url;
 use crate::support::owner::current_owner;
@@ -78,12 +79,15 @@ pub struct StoreProvider {
     pub enabled: Option<bool>,
 }
 
-fn parse_models(raw: Option<String>) -> Vec<String> {
+fn parse_models(raw: Option<String>) -> Vec<ProviderModel> {
     raw.unwrap_or_default()
         .split(|c| c == ',' || c == '\n')
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(str::to_string)
+        .map(|name| ProviderModel {
+            name: name.to_string(),
+            vision: None,
+        })
         .collect()
 }
 
@@ -102,7 +106,7 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<StoreProvider>) -> larav
         driver: ProviderDriver::OpenaiCompatible,
         base_url: normalize_openai_compatible_base_url(form.base_url),
         api_key: form.api_key.unwrap_or_default(),
-        models: db::Json(models),
+        models: ProviderModels::new(models),
         capabilities: ProviderCapabilities::default(),
         enabled: form.enabled.unwrap_or(true),
     })
@@ -165,7 +169,7 @@ pub async fn update(
     if let Sometimes::Present(models) = form.models {
         let parsed = parse_models(Some(models));
         update!(provider {
-            models: db::Json(parsed)
+            models: ProviderModels::new(parsed)
         })
         .await?;
     }

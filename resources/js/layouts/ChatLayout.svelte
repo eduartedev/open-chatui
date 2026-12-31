@@ -4,6 +4,7 @@
     import { onMount } from 'svelte';
 
     import { applyTheme, resolveTheme, toggleTheme } from '../lib/theme';
+    import { providerModelNames, type ProviderModel } from '../types/provider';
 
     type AuthUser = {
         id: number;
@@ -21,7 +22,7 @@
     type ProviderSummary = {
         id: number;
         name: string;
-        models: string[];
+        models: ProviderModel[];
         enabled: boolean;
     };
 
@@ -43,6 +44,11 @@
     let darkMode = $state(false);
 
     const selectedProvider = $derived(providers.find((provider) => provider.id === providerId));
+    const modelOptions = $derived(
+        providerModelNames(selectedProvider?.models ?? []).length > 0
+            ? providerModelNames(selectedProvider?.models ?? [])
+            : [model],
+    );
 
     onMount(() => {
         darkMode = resolveTheme() === 'dark';
@@ -56,7 +62,7 @@
     });
 
     $effect(() => {
-        const models = selectedProvider?.models ?? [];
+        const models = providerModelNames(selectedProvider?.models ?? []);
         if (models.length > 0 && !models.includes(model)) {
             model = models[0];
         }
@@ -139,7 +145,7 @@
                         class="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-panel)] px-2 py-1.5"
                         bind:value={model}
                     >
-                        {#each selectedProvider?.models ?? [model] as option}
+                        {#each modelOptions as option}
                             <option value={option}>{option}</option>
                         {/each}
                     </select>

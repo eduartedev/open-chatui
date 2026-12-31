@@ -1,5 +1,7 @@
+mod model_vision;
 mod openai_compatible;
 
+pub use model_vision::{VisionKnowledge, resolve_model_vision, vision_from_json};
 pub use openai_compatible::{OpenaiCompatibleProvider, list_openai_compatible_models};
 
 /// OpenAI-compatible APIs (Ollama, Strata, OpenAI, etc.) expect `{base}/v1/chat/completions`.
@@ -33,9 +35,39 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ChatCompletionContent {
+    Text(String),
+    Parts(Vec<ChatCompletionPart>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatCompletionPart {
+    #[serde(rename = "text")]
+    Text { text: String },
+    #[serde(rename = "image_url")]
+    ImageUrl { image_url: ImageUrlDetail },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageUrlDetail {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatCompletionMessage {
     pub role: String,
-    pub content: String,
+    pub content: ChatCompletionContent,
+}
+
+impl ChatCompletionMessage {
+    pub fn text(role: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: role.into(),
+            content: ChatCompletionContent::Text(content.into()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

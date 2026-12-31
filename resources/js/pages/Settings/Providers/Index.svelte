@@ -2,6 +2,7 @@
     import { Form, Link, router } from '@inertiajs/svelte';
 
     import ChatLayout from '../../../layouts/ChatLayout.svelte';
+    import { providerModelNames, type ProviderModel } from '../../../types/provider';
 
     type ChatSummary = {
         id: number;
@@ -13,7 +14,7 @@
     type ProviderSummary = {
         id: number;
         name: string;
-        models: string[];
+        models: ProviderModel[];
         enabled: boolean;
     };
 
@@ -59,7 +60,7 @@
                                 <h2 class="font-medium">{provider.name}</h2>
                                 <p class="mt-1 text-sm text-[var(--color-ink-muted)]">{provider.base_url}</p>
                                 <p class="mt-2 text-xs text-[var(--color-ink-faint)]">
-                                    {provider.driver} · {provider.models.join(', ') || 'sin modelos'} ·
+                                    {provider.driver} · {providerModelNames(provider.models).join(', ') || 'sin modelos'} ·
                                     {provider.enabled ? 'activo' : 'desactivado'}
                                 </p>
                             </div>

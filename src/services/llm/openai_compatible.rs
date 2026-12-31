@@ -3,7 +3,12 @@ use laravel::stream::TryStreamExt;
 use laravel::time::ToSpan;
 use serde_json::{Value, json};
 
-use super::{ChatCompletionRequest, Delta, LlmError, LlmProvider, LlmResult, normalize_openai_compatible_base_url};
+use crate::models::ProviderModel;
+
+use super::model_vision::provider_model_from_list_entry;
+use super::{
+    ChatCompletionRequest, Delta, LlmError, LlmProvider, LlmResult, normalize_openai_compatible_base_url,
+};
 
 pub struct OpenaiCompatibleProvider {
     base_url: String,
@@ -13,7 +18,7 @@ pub struct OpenaiCompatibleProvider {
 pub async fn list_openai_compatible_models(
     base_url: impl Into<String>,
     api_key: impl Into<String>,
-) -> LlmResult<Vec<String>> {
+) -> LlmResult<Vec<ProviderModel>> {
     let base = normalize_openai_compatible_base_url(base_url);
     let api_key = api_key.into();
     let url = format!("{base}/models");
@@ -26,15 +31,15 @@ pub async fn list_openai_compatible_models(
     let response = request.ensure_successful().send().await?;
     let body: Value = response.json()?;
 
-    let mut models: Vec<String> = body["data"]
+    let mut models: Vec<ProviderModel> = body["data"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|entry| entry["id"].as_str().map(str::to_string))
+        .filter_map(provider_model_from_list_entry)
         .collect();
 
-    models.sort_by(|left, right| left.to_ascii_lowercase().cmp(&right.to_ascii_lowercase()));
-    models.dedup();
+    models.sort_by(|left, right| left.name.to_ascii_lowercase().cmp(&right.name.to_ascii_lowercase()));
+    models.dedup_by(|left, right| left.name == right.name);
 
     Ok(models)
 }
@@ -55,12 +60,16 @@ impl OpenaiCompatibleProvider {
         let mut body = json!({
             "model": request.model,
             "stream": request.stream,
-            "messages": request.messages.iter().map(|message| {
-                json!({
-                    "role": message.role,
-                    "content": message.content,
+            "messages": request
+                .messages
+                .iter()
+                .map(|message| {
+                    json!({
+                        "role": message.role,
+                        "content": message.content,
+                    })
                 })
-            }).collect::<Vec<_>>(),
+                .collect::<Vec<_>>(),
         });
 
         if let Some(temperature) = request.temperature {
@@ -162,5 +171,46 @@ impl LlmProvider for OpenaiCompatibleProvider {
         }
 
         Ok(assembled)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::OpenaiCompatibleProvider;
+    use crate::services::llm::{
+        ChatCompletionContent, ChatCompletionMessage, ChatCompletionPart, ChatCompletionRequest, ImageUrlDetail,
+    };
+
+    #[test]
+    fn payload_serializes_multipart_user_message_with_image() {
+        let request = ChatCompletionRequest {
+            model: "vision-model".into(),
+            stream: true,
+            temperature: None,
+            messages: vec![ChatCompletionMessage {
+                role: "user".into(),
+                content: ChatCompletionContent::Parts(vec![
+                    ChatCompletionPart::Text {
+                        text: "What is this?".into(),
+                    },
+                    ChatCompletionPart::ImageUrl {
+                        image_url: ImageUrlDetail {
+                            url: "data:image/png;base64,abc".into(),
+                        },
+                    },
+                ]),
+            }],
+        };
+
+        let body = OpenaiCompatibleProvider::payload(&request);
+        let messages = body["messages"].as_array().expect("messages array");
+        let content = &messages[0]["content"];
+        assert!(content.is_array());
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[1]["type"], "image_url");
+        assert_eq!(content[1]["image_url"]["url"], "data:image/png;base64,abc");
+        assert_eq!(body["model"], json!("vision-model"));
     }
 }

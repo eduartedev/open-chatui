@@ -1,4 +1,4 @@
-use app::models::{Provider, User};
+use app::models::{Provider, ProviderModel, User};
 use app::support::owner::LOCAL_OWNER_EMAIL;
 use laravel::http::client;
 use laravel::prelude::*;
@@ -30,7 +30,19 @@ async fn local_owner_can_create_and_list_providers(app: Application) -> laravel:
 
     assert_eq!(provider.name, "Strata");
     assert_eq!(provider.base_url, "http://127.0.0.1:8080/v1");
-    assert_eq!(provider.models.0, vec!["strata".to_string(), "local-model".to_string()]);
+    assert_eq!(
+        &*provider.models,
+        &[
+            ProviderModel {
+                name: "strata".into(),
+                vision: None,
+            },
+            ProviderModel {
+                name: "local-model".into(),
+                vision: None,
+            },
+        ][..],
+    );
     assert!(provider.capabilities.streaming);
 
     app.get("/settings/providers")
@@ -79,7 +91,7 @@ async fn discover_models_lists_ids_from_local_openai_compatible_server(app: Appl
         client::response().json(json!({
             "data": [
                 { "id": "llama3.2" },
-                { "id": "qwen2.5" },
+                { "id": "qwen2.5", "capabilities": { "vision": false } },
             ]
         })),
     );
@@ -89,7 +101,10 @@ async fn discover_models_lists_ids_from_local_openai_compatible_server(app: Appl
         .await
         .assert_ok()
         .assert_json(&json!({
-            "models": ["llama3.2", "qwen2.5"],
+            "models": [
+                { "name": "llama3.2" },
+                { "name": "qwen2.5", "vision": false },
+            ],
         }));
 
     Ok(())

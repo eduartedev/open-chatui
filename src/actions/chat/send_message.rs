@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,16 +9,39 @@ use laravel::http::sse::{Event, EventStream};
 use laravel::model::{create, update};
 use serde_json::{Value, json};
 
-use crate::models::{Chat, Message, MessageRole, MessageStatus, Provider, ProviderDriver};
+use crate::actions::chat::build_user_content::build_user_content;
+use crate::actions::chat::{
+    AcceptAttachmentsResult, IncomingAttachment, OmitReason, OmittedAttachment, accept_attachments,
+};
+use crate::models::{Attachment, AttachmentKind, Chat, Message, MessageRole, MessageStatus, Provider, ProviderDriver};
 use crate::services::llm::{
     ChatCompletionMessage, ChatCompletionRequest, Delta, LlmProvider, OpenaiCompatibleProvider,
+    VisionKnowledge, resolve_model_vision,
 };
+
+pub const MAX_ATTACHMENTS_PER_MESSAGE: usize = 10;
+
+#[derive(Debug, Clone)]
+pub struct SendMessageInput {
+    pub content: String,
+    pub files: Vec<IncomingAttachment>,
+    pub file_limit_exceeded: bool,
+}
 
 fn message_meta(reasoning: &str) -> db::Json<Value> {
     if reasoning.is_empty() {
         db::Json(json!({}))
     } else {
         db::Json(json!({ "reasoning": reasoning }))
+    }
+}
+
+fn omit_reason_code(reason: OmitReason) -> &'static str {
+    match reason {
+        OmitReason::Size => "size",
+        OmitReason::Type => "type",
+        OmitReason::PdfNoText => "pdf_no_text",
+        OmitReason::NoVision => "no_vision",
     }
 }
 
@@ -63,21 +87,42 @@ impl StreamAccumulators {
     }
 }
 
-pub async fn send_message(chat: Chat, content: String) -> laravel::Result<EventStream> {
+pub async fn send_message(chat: Chat, input: SendMessageInput) -> laravel::Result<EventStream> {
     let provider = Provider::find_or_fail(chat.provider_id).await?;
 
     if !provider.enabled {
         laravel::abort!(422, "This provider is disabled.");
     }
 
-    create!(Message {
+    let user = create!(Message {
         chat: &chat,
         role: MessageRole::User,
-        content: content.clone(),
+        content: input.content.clone(),
         status: MessageStatus::Complete,
         meta: laravel::db::Json(json!({})),
     })
     .await?;
+
+    let attach_result = accept_attachments(&chat, &user, input.files).await?;
+
+    if input.content.trim().is_empty() && attach_result.accepted.is_empty() {
+        user.delete().await?;
+        laravel::abort!(
+            422,
+            "Message content or at least one usable attachment is required."
+        );
+    }
+
+    let first_accepted_name = attach_result
+        .accepted
+        .first()
+        .map(|attachment| attachment.original_name.clone());
+
+    let (attach_result, vision_omitted) =
+        apply_vision_policy(&provider, &chat.model, attach_result).await?;
+
+    let mut omitted = attach_result.omitted;
+    omitted.extend(vision_omitted);
 
     let mut assistant = create!(Message {
         chat: &chat,
@@ -89,7 +134,14 @@ pub async fn send_message(chat: Chat, content: String) -> laravel::Result<EventS
     .await?;
 
     if chat.title == "New chat" || chat.title.is_empty() {
-        let title = content.chars().take(60).collect::<String>();
+        let title = if !input.content.trim().is_empty() {
+            input.content.chars().take(60).collect::<String>()
+        } else if let Some(name) = first_accepted_name {
+            name.chars().take(60).collect::<String>()
+        } else {
+            String::new()
+        };
+
         let mut titled = chat.clone();
         update!(titled {
             title: if title.is_empty() { "New chat".into() } else { title },
@@ -97,23 +149,24 @@ pub async fn send_message(chat: Chat, content: String) -> laravel::Result<EventS
         .await?;
     }
 
+    let vision_supported = matches!(resolve_model_vision(&provider, &chat.model).await, VisionKnowledge::Supports);
+
     let history = Message::query()
         .filter(Message::chat_id.eq(chat.id))
         .order_by(Message::id.asc())
         .get()
         .await?;
 
+    let attachments_by_message = attachments_for_chat(chat.id).await?;
+
     let mut messages = Vec::new();
     if let Some(system_prompt) = chat.settings.system_prompt.clone() {
         if !system_prompt.is_empty() {
-            messages.push(ChatCompletionMessage {
-                role: "system".into(),
-                content: system_prompt,
-            });
+            messages.push(ChatCompletionMessage::text("system", system_prompt));
         }
     }
 
-    for message in history {
+    for message in &history {
         if message.id == assistant.id {
             continue;
         }
@@ -128,9 +181,21 @@ pub async fn send_message(chat: Chat, content: String) -> laravel::Result<EventS
             MessageRole::Tool => "tool",
         };
 
+        let attachments = attachments_by_message
+            .get(&message.id)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+
+        let content = if message.role == MessageRole::User && !attachments.is_empty() {
+            build_user_content(message, attachments, vision_supported).await?
+        } else {
+            use crate::services::llm::ChatCompletionContent;
+            ChatCompletionContent::Text(message.content.clone())
+        };
+
         messages.push(ChatCompletionMessage {
             role: role.into(),
-            content: message.content,
+            content,
         });
     }
 
@@ -147,7 +212,13 @@ pub async fn send_message(chat: Chat, content: String) -> laravel::Result<EventS
         }
     };
 
+    let notice_payload = attachment_notice_payload(&omitted, input.file_limit_exceeded);
+
     Ok(EventStream::channel(async move |sender| {
+        if let Some(payload) = notice_payload {
+            sender.send(Event::new("attachments", Json(payload))).await?;
+        }
+
         sender
             .send(Event::new(
                 "message",
@@ -270,6 +341,68 @@ pub async fn send_message(chat: Chat, content: String) -> laravel::Result<EventS
         }
 
         Ok(())
+    }))
+}
+
+async fn attachments_for_chat(chat_id: u64) -> laravel::Result<HashMap<u64, Vec<Attachment>>> {
+    let rows = Attachment::query()
+        .filter(Attachment::chat_id.eq(chat_id))
+        .order_by(Attachment::id.asc())
+        .get()
+        .await?;
+
+    let mut grouped: HashMap<u64, Vec<Attachment>> = HashMap::new();
+    for attachment in rows {
+        grouped.entry(attachment.message_id).or_default().push(attachment);
+    }
+
+    Ok(grouped)
+}
+
+async fn apply_vision_policy(
+    provider: &Provider,
+    model: &str,
+    result: AcceptAttachmentsResult,
+) -> laravel::Result<(AcceptAttachmentsResult, Vec<OmittedAttachment>)> {
+    let vision = resolve_model_vision(provider, model).await;
+    if matches!(vision, VisionKnowledge::Supports) {
+        return Ok((result, Vec::new()));
+    }
+
+    let AcceptAttachmentsResult { accepted, omitted } = result;
+    let mut vision_omitted = Vec::new();
+    let mut kept = Vec::new();
+
+    for attachment in accepted {
+        if attachment.kind == AttachmentKind::Image {
+            let mut row = attachment.clone();
+            update!(row { sent_to_model: false }).await?;
+            vision_omitted.push(OmittedAttachment {
+                original_name: attachment.original_name,
+                reason: OmitReason::NoVision,
+            });
+        } else {
+            kept.push(attachment);
+        }
+    }
+
+    Ok((
+        AcceptAttachmentsResult { accepted: kept, omitted },
+        vision_omitted,
+    ))
+}
+
+fn attachment_notice_payload(omitted: &[OmittedAttachment], file_limit_exceeded: bool) -> Option<Value> {
+    if omitted.is_empty() && !file_limit_exceeded {
+        return None;
+    }
+
+    Some(json!({
+        "omitted": omitted.iter().map(|entry| json!({
+            "name": entry.original_name,
+            "reason": omit_reason_code(entry.reason),
+        })).collect::<Vec<_>>(),
+        "file_limit_exceeded": file_limit_exceeded,
     }))
 }
 
