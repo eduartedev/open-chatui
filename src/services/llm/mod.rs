@@ -1,7 +1,7 @@
 mod model_vision;
 mod openai_compatible;
 
-pub use model_vision::{VisionKnowledge, resolve_model_vision, vision_from_json};
+pub use model_vision::{VisionKnowledge, ollama_model_ids_equivalent, resolve_model_vision, vision_from_json};
 pub use openai_compatible::{OpenaiCompatibleProvider, list_openai_compatible_models};
 
 /// OpenAI-compatible APIs (Ollama, Strata, OpenAI, etc.) expect `{base}/v1/chat/completions`.

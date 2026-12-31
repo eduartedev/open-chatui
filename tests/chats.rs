@@ -1,6 +1,5 @@
 use app::models::{
-    Attachment, Chat, ChatSettings, Message, MessageRole, MessageStatus, Provider, ProviderModel, ProviderModels,
-    User,
+    Attachment, Chat, ChatSettings, Message, MessageRole, MessageStatus, Provider, ProviderModel, ProviderModels, User,
 };
 use app::support::owner::LOCAL_OWNER_EMAIL;
 use laravel::http::client;
@@ -356,10 +355,7 @@ async fn multipart_upload_above_default_limit_is_not_rejected(app: Application) 
 
     app.post(format!("/chats/{}/messages", chat.id))
         .form([("content", "")])
-        .attach(
-            "attachments[]",
-            Upload::from_data(vec![b'a'; 17 * MB], "large.txt"),
-        )
+        .attach("attachments[]", Upload::from_data(vec![b'a'; 17 * MB], "large.txt"))
         .await
         .assert_ok()
         .assert_header_contains("content-type", "text/event-stream");
@@ -407,8 +403,11 @@ async fn message_with_only_txt_attachment_is_accepted(app: Application) -> larav
         .first_or_fail()
         .await?;
     assert!(user.content.is_empty());
-    app.assert_database_has("attachments", json!({ "message_id": user.id, "original_name": "nota.txt" }))
-        .await;
+    app.assert_database_has(
+        "attachments",
+        json!({ "message_id": user.id, "original_name": "nota.txt" }),
+    )
+    .await;
 
     Ok(())
 }
@@ -485,7 +484,9 @@ async fn llm_request_includes_extracted_text_from_attachments(app: Application) 
 
     http.assert_sent(|request| {
         let messages = &request.data()["messages"];
-        let user = messages.as_array().and_then(|rows| rows.iter().find(|row| row["role"] == "user"));
+        let user = messages
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["role"] == "user"));
         let content = user.and_then(|row| row["content"].as_str());
         content.is_some_and(|value| value.contains("detalle adjunto") && value.contains("mira"))
     });
@@ -561,7 +562,7 @@ async fn images_are_not_sent_without_vision(app: Application) -> laravel::Result
     );
 
     app.post(format!("/chats/{}/messages", chat.id))
-        .form([("content", "")])
+        .form([("content", "mira")])
         .attach("attachments[]", Upload::from_data(PNG, "foto.png"))
         .await
         .assert_ok()
@@ -574,7 +575,7 @@ async fn images_are_not_sent_without_vision(app: Application) -> laravel::Result
             .as_array()
             .and_then(|rows| rows.iter().find(|row| row["role"] == "user"))
             .and_then(|row| row["content"].as_str());
-        messages.is_some_and(|content| content.is_empty())
+        messages.is_some_and(|content| content.contains("mira") && !content.contains("image_url"))
     });
 
     let stored = Attachment::query()
@@ -582,6 +583,86 @@ async fn images_are_not_sent_without_vision(app: Application) -> laravel::Result
         .first_or_fail()
         .await?;
     assert!(!stored.sent_to_model);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_images_without_vision_are_rejected_like_empty(app: Application) -> laravel::Result<()> {
+    let chat = chat_for_fake_provider().await?;
+
+    let http = client::fake().with(
+        "api.openai.com/*",
+        client::response()
+            .header("content-type", "text/event-stream")
+            .body(concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
+                "data: [DONE]\n\n",
+            )),
+    );
+
+    app.post(format!("/chats/{}/messages", chat.id))
+        .form([("content", "")])
+        .attach("attachments[]", Upload::from_data(PNG, "foto.png"))
+        .await
+        .assert_status(422);
+
+    http.assert_nothing_sent();
+
+    app.assert_database_missing("messages", json!({ "chat_id": chat.id, "role": "user" }))
+        .await;
+    app.assert_database_missing(
+        "attachments",
+        json!({ "chat_id": chat.id, "original_name": "foto.png" }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn eleven_attachments_keep_ten_and_report_limit(app: Application) -> laravel::Result<()> {
+    let chat = chat_for_fake_provider().await?;
+
+    let _http = client::fake().with(
+        "api.openai.com/*",
+        client::response()
+            .header("content-type", "text/event-stream")
+            .body(concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
+                "data: [DONE]\n\n",
+            )),
+    );
+
+    let mut request = app
+        .post(format!("/chats/{}/messages", chat.id))
+        .form([("content", "lote")]);
+
+    for index in 1..=11 {
+        request = request.attach(
+            "attachments[]",
+            Upload::from_data(format!("archivo {index}"), format!("f{index}.txt")),
+        );
+    }
+
+    request
+        .await
+        .assert_ok()
+        .assert_see("event: attachments")
+        .assert_see("file_limit_exceeded");
+
+    let count = Attachment::query()
+        .filter(Attachment::chat_id.eq(chat.id))
+        .count()
+        .await?;
+    assert_eq!(count, 10);
+
+    app.assert_database_missing("attachments", json!({ "chat_id": chat.id, "original_name": "f11.txt" }))
+        .await;
+    app.assert_database_has("attachments", json!({ "chat_id": chat.id, "original_name": "f1.txt" }))
+        .await;
+    app.assert_database_has("attachments", json!({ "chat_id": chat.id, "original_name": "f10.txt" }))
+        .await;
 
     Ok(())
 }

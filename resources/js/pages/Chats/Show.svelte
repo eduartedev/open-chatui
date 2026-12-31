@@ -4,7 +4,9 @@
     import ChatLayout from '../../layouts/ChatLayout.svelte';
     import Composer from '../../components/chat/Composer.svelte';
     import MessageList from '../../components/chat/MessageList.svelte';
+    import { omittedReasonLabel } from '../../lib/attachments';
     import { xsrfToken } from '../../lib/csrf';
+    import type { AttachmentNotice, AttachmentSummary, ChatMessage, ComposerSendPayload } from '../../types/chat';
     import { providerModelNames, type ProviderModel } from '../../types/provider';
 
     type ChatSettings = {
@@ -27,19 +29,6 @@
         enabled: boolean;
     };
 
-    type MessageMeta = {
-        reasoning?: string;
-    };
-
-    type Message = {
-        id: number;
-        role: string;
-        content: string;
-        status: string;
-        error?: string | null;
-        meta?: MessageMeta;
-    };
-
     let {
         chats,
         providers,
@@ -49,10 +38,11 @@
         chats: ChatSummary[];
         providers: ProviderSummary[];
         chat: ChatSummary;
-        messages: Message[];
+        messages: ChatMessage[];
     } = $props();
 
-    let messages = $state<Message[]>([]);
+    let messages = $state<ChatMessage[]>([]);
+    let attachmentNotices = $state<string[]>([]);
     let streamingContent = $state('');
     let streamingReasoning = $state('');
     let streamingId = $state<number | null>(null);
@@ -78,10 +68,14 @@
 
     $effect(() => {
         messages = initialMessages;
+    });
+
+    $effect(() => {
         streamingContent = '';
         streamingReasoning = '';
         streamingId = null;
         busy = false;
+        attachmentNotices = [];
         editTitle = chat.title;
         editProviderId = chat.provider_id;
         editModel = chat.model;
@@ -121,32 +115,88 @@
         settingsOpen = false;
     }
 
-    async function sendMessage(content: string) {
+    function attachmentKindFromName(name: string): AttachmentSummary['kind'] {
+        const extension = name.split('.').pop()?.toLowerCase() ?? '';
+        if (extension === 'pdf') {
+            return 'pdf';
+        }
+        if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(extension)) {
+            return 'image';
+        }
+        return 'text';
+    }
+
+    function noticesFromAttachmentsEvent(payload: Record<string, unknown>): string[] {
+        const notices: string[] = [];
+        if (payload.file_limit_exceeded === true) {
+            notices.push('Solo se procesaron los primeros 10 archivos de este envío.');
+        }
+
+        const omitted = payload.omitted;
+        if (Array.isArray(omitted)) {
+            for (const entry of omitted) {
+                if (!entry || typeof entry !== 'object') {
+                    continue;
+                }
+                const row = entry as AttachmentNotice;
+                if (typeof row.name === 'string' && typeof row.reason === 'string') {
+                    notices.push(`${row.name}: ${omittedReasonLabel(row.reason)}.`);
+                }
+            }
+        }
+
+        return notices;
+    }
+
+    function handleAttachmentRemoved(messageId: number, attachmentId: number) {
+        messages = messages.map((message) =>
+            message.id === messageId
+                ? {
+                      ...message,
+                      attachments: message.attachments?.filter((attachment) => attachment.id !== attachmentId),
+                  }
+                : message,
+        );
+    }
+
+    async function sendMessage(outgoing: ComposerSendPayload) {
         busy = true;
         streamingContent = '';
         streamingReasoning = '';
         streamingId = null;
+        attachmentNotices = [];
 
-        const optimistic: Message = {
+        const optimistic: ChatMessage = {
             id: Date.now(),
             role: 'user',
-            content,
+            content: outgoing.content,
             status: 'complete',
+            attachments: outgoing.files.map((file, index) => ({
+                id: -(Date.now() + index),
+                original_name: file.name,
+                kind: attachmentKindFromName(file.name),
+                byte_size: file.size,
+            })),
         };
         messages = [...messages, optimistic];
 
         streamAbort = new AbortController();
 
+        const formData = new FormData();
+        formData.append('content', outgoing.content);
+        for (const file of outgoing.files) {
+            formData.append('attachments[]', file);
+        }
+
         try {
             const response = await fetch(`/chats/${chat.id}/messages`, {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
                     Accept: 'text/event-stream',
                     'X-Requested-With': 'XMLHttpRequest',
                     'X-XSRF-TOKEN': xsrfToken(),
                 },
-                body: JSON.stringify({ content }),
+                body: formData,
                 credentials: 'same-origin',
                 signal: streamAbort.signal,
             });
@@ -187,16 +237,23 @@
                         continue;
                     }
 
-                    let payload: Record<string, unknown>;
+                    let eventData: Record<string, unknown>;
                     try {
-                        payload = JSON.parse(data);
+                        eventData = JSON.parse(data);
                     } catch {
                         continue;
                     }
 
+                    if (eventName === 'attachments') {
+                        const notices = noticesFromAttachmentsEvent(eventData);
+                        if (notices.length > 0) {
+                            attachmentNotices = notices;
+                        }
+                    }
+
                     if (eventName === 'message') {
-                        const id = Number(payload.id);
-                        const status = String(payload.status ?? '');
+                        const id = Number(eventData.id);
+                        const status = String(eventData.status ?? '');
                         if (status === 'streaming') {
                             assembled = '';
                             messages = [
@@ -204,8 +261,9 @@
                                 {
                                     id: optimistic.id,
                                     role: 'user',
-                                    content,
+                                    content: outgoing.content,
                                     status: 'complete',
+                                    attachments: optimistic.attachments,
                                 },
                                 {
                                     id,
@@ -216,7 +274,7 @@
                             ];
                             streamingId = id;
                         } else if (status === 'complete') {
-                            const finalContent = String(payload.content ?? assembled);
+                            const finalContent = String(eventData.content ?? assembled);
                             messages = messages.map((message) =>
                                 message.id === id
                                     ? { ...message, content: finalContent, status: 'complete' }
@@ -226,7 +284,7 @@
                             streamingContent = '';
                             streamingReasoning = '';
                         } else if (status === 'cancelled') {
-                            const finalContent = String(payload.content ?? assembled);
+                            const finalContent = String(eventData.content ?? assembled);
                             messages = messages.map((message) =>
                                 message.id === id
                                     ? { ...message, content: finalContent, status: 'cancelled' }
@@ -241,7 +299,7 @@
                                     ? {
                                           ...message,
                                           status: 'error',
-                                          error: String(payload.error ?? 'Error'),
+                                          error: String(eventData.error ?? 'Error'),
                                       }
                                     : message,
                             );
@@ -251,13 +309,13 @@
                     }
 
                     if (eventName === 'reasoning') {
-                        streamingId = Number(payload.id);
-                        streamingReasoning += String(payload.content ?? '');
+                        streamingId = Number(eventData.id);
+                        streamingReasoning += String(eventData.content ?? '');
                     }
 
                     if (eventName === 'delta') {
-                        const id = Number(payload.id);
-                        const delta = String(payload.content ?? '');
+                        const id = Number(eventData.id);
+                        const delta = String(eventData.content ?? '');
                         streamingId = id;
                         assembled += delta;
                         streamingContent = assembled;
@@ -389,12 +447,28 @@
     {/if}
 
     <div class="flex min-h-0 flex-1 flex-col">
+        {#if attachmentNotices.length > 0}
+            <div
+                class="border-t border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-100 md:px-6"
+                role="status"
+            >
+                <p class="mx-auto max-w-3xl font-medium">Algunos archivos no se enviaron al modelo</p>
+                <ul class="mx-auto mt-1 max-w-3xl list-disc pl-5 text-xs">
+                    {#each attachmentNotices as notice}
+                        <li>{notice}</li>
+                    {/each}
+                </ul>
+            </div>
+        {/if}
+
         <MessageList
+            chatId={chat.id}
             {messages}
             {streamingContent}
             {streamingReasoning}
             {streamingId}
             bind:scroller={listScroller}
+            onAttachmentRemoved={handleAttachmentRemoved}
         />
         <Composer disabled={busy} sending={busy} onsend={sendMessage} onstop={stopStreaming} />
     </div>

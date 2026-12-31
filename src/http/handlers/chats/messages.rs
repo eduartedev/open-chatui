@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::Valid;
 
-use crate::actions::chat::{IncomingAttachment, SendMessageInput, MAX_ATTACHMENTS_PER_MESSAGE, send_message};
+use crate::actions::chat::{IncomingAttachment, MAX_ATTACHMENTS_PER_MESSAGE, SendMessageInput, send_message};
 use crate::models::{Chat, ChatPolicy, MessagePolicy, User};
 use crate::support::owner::current_owner;
 

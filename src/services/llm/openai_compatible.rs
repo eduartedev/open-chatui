@@ -5,10 +5,9 @@ use serde_json::{Value, json};
 
 use crate::models::ProviderModel;
 
-use super::model_vision::provider_model_from_list_entry;
-use super::{
-    ChatCompletionRequest, Delta, LlmError, LlmProvider, LlmResult, normalize_openai_compatible_base_url,
-};
+use super::model_vision::{enrich_models_vision_from_ollama_show, provider_model_from_list_entry};
+use super::{ChatCompletionRequest, Delta, LlmError, LlmProvider, LlmResult, normalize_openai_compatible_base_url};
+use crate::support::local_llm_url::ensure_local_llm_base_url;
 
 pub struct OpenaiCompatibleProvider {
     base_url: String,
@@ -40,6 +39,10 @@ pub async fn list_openai_compatible_models(
 
     models.sort_by(|left, right| left.name.to_ascii_lowercase().cmp(&right.name.to_ascii_lowercase()));
     models.dedup_by(|left, right| left.name == right.name);
+
+    if ensure_local_llm_base_url(&base).is_ok() {
+        enrich_models_vision_from_ollama_show(&base, &api_key, &mut models).await;
+    }
 
     Ok(models)
 }

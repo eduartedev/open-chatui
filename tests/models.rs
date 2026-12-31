@@ -1,7 +1,6 @@
 use app::models::{
     Attachment, AttachmentKind, AttachmentPolicy, Chat, ChatPolicy, ChatSettings, Message, MessagePolicy, MessageRole,
-    MessageStatus, Provider, ProviderCapabilities, ProviderDriver, ProviderModel, ProviderModels, ProviderPolicy,
-    User,
+    MessageStatus, Provider, ProviderCapabilities, ProviderDriver, ProviderModel, ProviderModels, ProviderPolicy, User,
 };
 use laravel::prelude::*;
 use laravel::testing::prelude::*;

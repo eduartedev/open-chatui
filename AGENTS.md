@@ -8,18 +8,21 @@ Lightweight Open WebUI clone built with Laravel for Rust, Inertia, Svelte 5, Typ
 - `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
 - `src/http/handlers/` — `chats/`, `providers.rs`, `auth/`, `home.rs` (resource-oriented handlers).
 - `src/http/middleware/` — `HandleInertiaRequests`, `authenticate_when_required`.
-- `src/models/` — `User`, `Provider`, `Chat`, `Message` (factory and policy in the same file as each model).
-- `src/actions/chat/` — Message send and streaming logic.
-- `src/services/llm/` — OpenAI-compatible HTTP client.
+- `src/models/` — `User`, `Provider`, `Chat`, `Message`, `Attachment` (factory and policy in the same file as each model).
+- `src/actions/chat/` — Message send, streaming, attachment accept/purge.
+- `src/services/llm/` — OpenAI-compatible HTTP client and per-model vision lookup.
+- `src/services/attachments/` — Type detection, plain-text read, PDF text extract.
 - `src/services/tools/` — Tool registry (empty placeholder for future work).
 - `src/support/` — `owner` (Local Owner), `local_llm_url` (normalizes `/v1` on base URLs).
+- `specs/` — Product specs (`spec_NNN_<slug>/` with `spec.md`, `plan.md`, `task.md`).
+- `docs/CONSTITUTION.md` — Non-negotiable project principles.
 - `src/config/` — Application configuration, including `auth.rs` (`AUTH_REQUIRED`).
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia Svelte pages: `Chats/`, `Settings/Providers/`, `Auth/`.
 - `resources/js/components/` & `resources/js/layouts/` — Shared UI.
-- `tests/` — Feature tests: `chats`, `providers`, `models`, `auth`, `auth_toggle`, `tools`, `welcome`, `api`.
+- `tests/` — Feature tests: `chats`, `providers`, `models`, `auth`, `auth_toggle`, `tools`, `welcome`, `api`, `attachments`, `llm_vision`.
 
 ## Commands
 
@@ -39,7 +42,49 @@ Lightweight Open WebUI clone built with Laravel for Rust, Inertia, Svelte 5, Typ
 - **Base URLs** — Accept local hosts with or without a `/v1` suffix; normalize with `local_llm_url` before calling the LLM client.
 - **Ollama** — Empty API key or `none`; do not send an `Authorization` header.
 - **Chat streaming** — Assistant replies use SSE; `POST /chats/{chat}/messages` uses a long request timeout.
+- **Adjuntos** — Hasta 10 archivos por mensaje, 20 MiB cada uno. Tipos: PNG/JPEG/WebP/GIF, texto por extensión, PDF con texto. Lo que no cumple no va al modelo. Una imagen válida se guarda en historial aunque el modelo no tenga visión.
+- **Visión** — Se obtiene del modelo, no del valor por defecto del provider ni del nombre. En URL local se consulta en vivo. Ollama: `GET /v1/models` suele listar solo nombres; la visión sale del detalle del modelo (`capabilities` como lista que incluye `vision`). Strata: modalidades de entrada del modelo cargado. Si no hay señal, no se envían imágenes. `modelo` y `modelo:latest` son el mismo id. Sin heurística por nombre ni interruptor manual en Settings.
 - **Tools / MCP / web / roadmap** — Do not wire full tool execution unless requested; keep `src/services/tools/` as the extension point.
+
+## Specs
+
+Las funciones de producto viven en `specs/`. Toda spec, plan y tarea debe cumplir [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
+
+### Estructura
+
+```text
+specs/spec_NNN_<slug>/
+  spec.md    # QUÉ y POR QUÉ
+  plan.md    # CÓMO (módulos, datos, decisiones)
+  task.md    # tareas cortas con dependencias
+```
+
+- Carpeta: `spec_` + número de tres dígitos + slug en snake_case (`spec_001_adjuntos_chat`).
+- El siguiente spec usa el siguiente número libre. No reutilizar carpetas ni números.
+- No crear specs sueltas en la raíz ni mezclar varios productos en la misma carpeta.
+
+### Qué va en cada archivo
+
+| Archivo | Contenido | No incluir |
+|---------|-----------|------------|
+| `spec.md` | Resumen, alcance, requisitos EARS (`RF-NN`), fuera de alcance, criterios de finalización, historial de versiones. | Código, APIs concretas, nombres de crates. |
+| `plan.md` | Módulos, modelo de datos, decisiones con alternativa descartada, estrategia de tests, mapa RF → plan. | Implementación. |
+| `task.md` | Fases, tareas de menos de 30 minutos, dependencias, línea **Hecho cuando:**, mapa RF → tareas. Marcar `[x]` solo al cumplir esa línea. | Tareas vagas o sin criterio de cierre. |
+
+Idioma de spec, plan y task: español. Identificadores de código: inglés.
+
+### Flujo
+
+1. Si falta una decisión de producto, parar y preguntar (constitución §2).
+2. Escribir `spec.md`. No pasar al plan hasta que el QUÉ esté cerrado.
+3. Escribir `plan.md` y después `task.md`.
+4. Implementar por fases. Tests primero cuando la tarea lo pida. Al cerrar cada tarea: `cargo test` y `npm run types:check` en verde. Si toca UI, también `npm run check` y revisión en navegador.
+5. Si durante la implementación cambia el comportamiento acordado, actualizar `spec.md` en el mismo cambio (y `plan.md` / `task.md` si quedan contradichos). Subir la versión en el historial del spec.
+6. Commits solo cuando el usuario lo pida. No incluir `open-chatui/` ni secretos.
+
+### Spec activa
+
+- [specs/spec_001_adjuntos_chat/spec.md](specs/spec_001_adjuntos_chat/spec.md) — adjuntos por mensaje, visión obtenida del modelo, historial, descarga y borrado.
 
 ## Conventions
 

@@ -34,11 +34,7 @@ async fn chat_with_fake_provider(owner: &User) -> laravel::Result<Chat> {
         .await
 }
 
-async fn seed_txt_attachment(
-    chat: &Chat,
-    content: &'static str,
-    name: &str,
-) -> laravel::Result<Attachment> {
+async fn seed_txt_attachment(chat: &Chat, content: &'static str, name: &str) -> laravel::Result<Attachment> {
     let message = Message::factory()
         .for_(Message::chat, chat)
         .state(|message, _| message.content("hola"))
@@ -192,7 +188,7 @@ async fn destroy_attachment_removes_file_and_database_row(app: Application) -> l
 
     app.delete(format!("/chats/{}/attachments/{}", chat.id, attachment.id))
         .await
-        .assert_redirect();
+        .assert_status(204);
 
     app.assert_database_missing("attachments", json!({ "id": attachment.id }))
         .await;
@@ -210,7 +206,7 @@ async fn destroyed_attachment_content_is_not_sent_to_the_llm(app: Application) -
 
     app.delete(format!("/chats/{}/attachments/{}", chat.id, attachment.id))
         .await
-        .assert_redirect();
+        .assert_status(204);
 
     let http = client::fake().with(
         "api.openai.com/*",

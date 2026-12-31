@@ -30,7 +30,7 @@ Cada módulo indica responsabilidad y RF que cubre.
 | `src/http/handlers/chats/messages.rs` | `store` acepta texto opcional y hasta 10 archivos. Valida 32 000 caracteres solo en el texto escrito. Rechaza envío vacío. Pasa archivos al action de envío. | RF-01, RF-02, RF-04, RF-05, RF-06, RF-33, RF-34 |
 | `src/http/handlers/chats/attachments.rs` | Sub-recurso: `show` (descarga o previsualización autorizada) y `destroy` (borrado individual). Recurso ajeno → 404. | RF-18, RF-19, RF-22, RF-23, RF-24 |
 | `src/http/handlers/chats/mod.rs` | `show` incluye metadatos de adjuntos (id, nombre visible, tipo, tamaño), nunca ruta interna ni bytes. `destroy` del chat borra archivos en disco. | RF-17, RF-20, RF-24 |
-| `src/http/handlers/providers.rs` | Discovery asocia visión por modelo cuando el provider la entrega. Sigue restringido a loopback/red privada. | RF-27, RF-32 |
+| `src/http/handlers/providers.rs` | Discovery asocia visión por modelo. Si el listado solo trae nombres, consulta el detalle de cada modelo local. Sigue restringido a loopback/red privada. | RF-27, RF-32, RF-36 |
 | `src/routes/web.rs` | Rutas del sub-recurso de adjuntos. En `POST /chats/{chat}/messages`: timeout largo ya existente y `LimitUploads` suficiente para 10 × 20 MiB. | RF-01, RF-03, RF-18, RF-19 |
 
 El framework limita por defecto un multipart a 16 MB. Sin subir ese tope en la ruta de mensajes, un archivo de 20 MiB no llegaría al handler (docs `middleware.md`, `LimitUploads`).
@@ -48,7 +48,8 @@ El framework limita por defecto un multipart a 16 MB. Sin subir ese tope en la r
 | Módulo | Responsabilidad | RF |
 |--------|-----------------|----|
 | `src/services/llm/mod.rs` | El mensaje de completion deja de ser solo `content: String`. Puede llevar partes de texto y de imagen. | RF-10, RF-30, RF-31 |
-| `src/services/llm/openai_compatible.rs` | Armar `/chat/completions` con contenido multimodal cuando haya imágenes. Consultar al modelo (o al detalle del modelo en el provider) si admite visión. Discovery deja de devolver únicamente nombres. Sigue sin mandar `Authorization` si la clave está vacía o es `none`. Sigue normalizando `/v1`. | RF-27, RF-28, RF-29, RF-30, RF-32 |
+| `src/services/llm/openai_compatible.rs` | Armar `/chat/completions` con contenido multimodal cuando haya imágenes. Consultar al modelo (o al detalle del modelo en el provider) si admite visión. Discovery deja de devolver únicamente nombres. Sigue sin mandar `Authorization` si la clave está vacía o es `none`. Sigue normalizando `/v1`. | RF-27, RF-28, RF-29, RF-30, RF-32, RF-36 |
+| `src/services/llm/model_vision.rs` | Resolver visión: consulta en vivo en URL local; lee capacidades en objeto o en lista (Ollama); empareja nombres con o sin `:latest`. | RF-27, RF-28, RF-29, RF-36 |
 | `src/services/attachments/` (nuevo, pequeño) | Detectar tipo real, leer texto plano, extraer texto de PDF. Sin OCR. | RF-07, RF-08, RF-09, RF-12 |
 
 Constitución §1: no hay extractor PDF en el stack. Hace falta una dependencia nueva solo para extraer texto de PDF. Alternativa descartada más abajo.
@@ -188,13 +189,15 @@ Cada decisión nombra la alternativa descartada.
 
 ### D8. Visión: consultar al modelo; si no se puede saber, no enviar imágenes
 
-**Decisión:** Antes de enviar imágenes, obtener del modelo del chat si admite visión (RF-27, RF-28). El discovery guarda esa señal por modelo cuando el provider la entrega (RF-32). Si no se puede obtener, no se envían imágenes y se avisa (RF-29). `capabilities.vision` del provider no decide.
+**Decisión:** Antes de enviar imágenes, obtener del modelo del chat si admite visión (RF-27, RF-28). En URL local se consulta en vivo; si esa consulta da una señal clara, prevalece sobre el JSON guardado del provider. El discovery guarda esa señal por modelo (RF-32). Si el listado OpenAI-compatible solo trae nombres, se consulta el detalle de cada modelo. Ollama declara capacidades como lista (`"vision"` dentro de `capabilities`). Strata declara modalidades de entrada del modelo cargado. Los identificadores que solo difieren por `:latest` son el mismo modelo (RF-36). Si no se puede obtener, no se envían imágenes y se avisa (RF-29). `capabilities.vision` del provider no decide.
 
-**Por qué:** El spec prohíbe el valor por defecto y el interruptor manual.
+**Por qué:** El spec prohíbe el valor por defecto y el interruptor manual. En la máquina de desarrollo, `GET /v1/models` de Ollama no trae visión y `POST /api/show` sí (`abliterant/qwen3.5-rana` incluye `vision`).
 
-**Descartada:** Heurística por nombre (`llava`, `gpt-4o`, etc.). No es obtenerlo del modelo. Descartada: checkbox en Settings (fuera de alcance). Descartada: mandar la imagen y ver si el provider falla (enviaría al modelo algo que RF-12 prohíbe).
+**Descartada:** Heurística por nombre (`llava`, `vl`, `gpt-4o`, etc.). No es obtenerlo del modelo. Descartada: checkbox en Settings (fuera de alcance). Descartada: mandar la imagen y ver si el provider falla (enviaría al modelo algo que RF-12 prohíbe). Descartada: fiarse solo del listado `/v1/models`.
 
-**Riesgo conocido:** Muchos endpoints OpenAI-compatible listan modelos sin campo de visión. En ese caso RF-29 aplica (no enviar imágenes). La implementación debe usar cualquier detalle de modelo que el provider local sí exponga, siempre en URL permitida por constitución §5. Si un provider concreto no expone nada, el spec ya define el fallo cerrado.
+**Riesgo conocido:** Un provider público o uno local que no exponga detalle ni modalidades cae en RF-29 (no enviar imágenes). La consulta de visión sigue limitada a URL permitida por constitución §5.
+
+**RF-14:** La comprobación de envío vacío (RF-06) se aplica **después** de filtrar por visión. Solo imágenes + sin visión → 422, sin mensaje ni filas de adjunto. Imagen + texto (o PDF/txt) + sin visión → el mensaje sigue; la imagen se persiste y no va al modelo.
 
 ### D9. Contenido multimodal en el cliente LLM
 
@@ -280,7 +283,8 @@ Archivo principal: `tests/attachments.rs`. Ajustes en `tests/chats.rs`, `tests/p
 | Show Inertia | Props con metadatos de adjuntos; sin `storage_path` ni texto extraído ni `api_key`. | RF-17, RF-24 |
 | Descarga del dueño | 200 y bytes. | RF-18 |
 | Otro usuario (`AUTH_REQUIRED=true`) | show/destroy de adjunto ajeno → 404. | RF-22, RF-23 |
-| Discovery | Respuesta de modelos puede incluir visión por modelo; URL no local sigue rechazada. | RF-32, constitución §5 |
+| Discovery | Respuesta de modelos puede incluir visión por modelo; si el listado no la trae, el detalle local la rellena; URL no local sigue rechazada. | RF-32, RF-36, constitución §5 |
+| Visión Ollama por detalle | Lista `capabilities` con `vision` → se envía imagen; sin `vision` → no se envía. Nombre con o sin `:latest` empareja. | RF-27, RF-32, RF-36 |
 
 ### Fuera de tests automáticos (revisión en navegador)
 
@@ -328,6 +332,7 @@ Cada paso termina con `cargo test` y `npm run types:check` en verde.
 | RF-30 | cliente LLM, D9 |
 | RF-31 | `send_message`, cliente LLM, D7 |
 | RF-32 | `providers` discovery, modelo Provider, D8 |
+| RF-36 | `model_vision`, discovery, D8 |
 | RF-16 | modelo Attachment, disco, D5 |
 | RF-17 | `chats::show`, MessageList |
 | RF-18 | `attachments::show` |

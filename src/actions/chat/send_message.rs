@@ -10,13 +10,14 @@ use laravel::model::{create, update};
 use serde_json::{Value, json};
 
 use crate::actions::chat::build_user_content::build_user_content;
+use crate::actions::chat::purge_attachment_storage::delete_attachment_file;
 use crate::actions::chat::{
     AcceptAttachmentsResult, IncomingAttachment, OmitReason, OmittedAttachment, accept_attachments,
 };
 use crate::models::{Attachment, AttachmentKind, Chat, Message, MessageRole, MessageStatus, Provider, ProviderDriver};
 use crate::services::llm::{
-    ChatCompletionMessage, ChatCompletionRequest, Delta, LlmProvider, OpenaiCompatibleProvider,
-    VisionKnowledge, resolve_model_vision,
+    ChatCompletionMessage, ChatCompletionRequest, Delta, LlmProvider, OpenaiCompatibleProvider, VisionKnowledge,
+    resolve_model_vision,
 };
 
 pub const MAX_ATTACHMENTS_PER_MESSAGE: usize = 10;
@@ -107,19 +108,22 @@ pub async fn send_message(chat: Chat, input: SendMessageInput) -> laravel::Resul
 
     if input.content.trim().is_empty() && attach_result.accepted.is_empty() {
         user.delete().await?;
-        laravel::abort!(
-            422,
-            "Message content or at least one usable attachment is required."
-        );
+        laravel::abort!(422, "Message content or at least one usable attachment is required.");
+    }
+
+    let (attach_result, vision_omitted) = apply_vision_policy(&provider, &chat.model, attach_result).await?;
+
+    // RF-14: after vision filtering, empty text + no usable attachments → same as RF-06.
+    if input.content.trim().is_empty() && attach_result.accepted.is_empty() {
+        rollback_user_message_attachments(&user).await?;
+        user.delete().await?;
+        laravel::abort!(422, "Message content or at least one usable attachment is required.");
     }
 
     let first_accepted_name = attach_result
         .accepted
         .first()
         .map(|attachment| attachment.original_name.clone());
-
-    let (attach_result, vision_omitted) =
-        apply_vision_policy(&provider, &chat.model, attach_result).await?;
 
     let mut omitted = attach_result.omitted;
     omitted.extend(vision_omitted);
@@ -149,7 +153,10 @@ pub async fn send_message(chat: Chat, input: SendMessageInput) -> laravel::Resul
         .await?;
     }
 
-    let vision_supported = matches!(resolve_model_vision(&provider, &chat.model).await, VisionKnowledge::Supports);
+    let vision_supported = matches!(
+        resolve_model_vision(&provider, &chat.model).await,
+        VisionKnowledge::Supports
+    );
 
     let history = Message::query()
         .filter(Message::chat_id.eq(chat.id))
@@ -344,6 +351,20 @@ pub async fn send_message(chat: Chat, input: SendMessageInput) -> laravel::Resul
     }))
 }
 
+async fn rollback_user_message_attachments(user: &Message) -> laravel::Result<()> {
+    let attachments = Attachment::query()
+        .filter(Attachment::message_id.eq(user.id))
+        .get()
+        .await?;
+
+    for attachment in attachments {
+        delete_attachment_file(&attachment).await?;
+        attachment.delete().await?;
+    }
+
+    Ok(())
+}
+
 async fn attachments_for_chat(chat_id: u64) -> laravel::Result<HashMap<u64, Vec<Attachment>>> {
     let rows = Attachment::query()
         .filter(Attachment::chat_id.eq(chat_id))
@@ -387,7 +408,10 @@ async fn apply_vision_policy(
     }
 
     Ok((
-        AcceptAttachmentsResult { accepted: kept, omitted },
+        AcceptAttachmentsResult {
+            accepted: kept,
+            omitted,
+        },
         vision_omitted,
     ))
 }

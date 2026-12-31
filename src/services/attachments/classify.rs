@@ -37,11 +37,7 @@ pub fn classify(original_name: &str, bytes: &[u8]) -> Result<ClassifiedAttachmen
 }
 
 fn plain_text_extension(original_name: &str) -> bool {
-    let extension = original_name
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let extension = original_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
 
     matches!(
         extension.as_str(),

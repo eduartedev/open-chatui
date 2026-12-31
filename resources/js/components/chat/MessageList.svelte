@@ -1,34 +1,30 @@
 <script lang="ts">
     import { renderSafeMarkdown } from '../../lib/markdown';
-
-    type MessageMeta = {
-        reasoning?: string;
-    };
-
-    type Message = {
-        id: number;
-        role: string;
-        content: string;
-        status: string;
-        error?: string | null;
-        meta?: MessageMeta;
-    };
+    import { formatByteSize } from '../../lib/attachments';
+    import { xsrfToken } from '../../lib/csrf';
+    import type { ChatMessage } from '../../types/chat';
 
     type Props = {
-        messages: Message[];
+        chatId: number;
+        messages: ChatMessage[];
         streamingContent?: string;
         streamingReasoning?: string;
         streamingId?: number | null;
         scroller?: HTMLDivElement | null;
+        onAttachmentRemoved?: (messageId: number, attachmentId: number) => void;
     };
 
     let {
+        chatId,
         messages,
         streamingContent = '',
         streamingReasoning = '',
         streamingId = null,
         scroller = $bindable(null),
+        onAttachmentRemoved,
     }: Props = $props();
+
+    let deletingId = $state<number | null>(null);
 
     function roleLabel(role: string): string {
         if (role === 'user') {
@@ -43,7 +39,7 @@
         return role;
     }
 
-    function messageContent(message: Message): string {
+    function messageContent(message: ChatMessage): string {
         if (streamingId === message.id && streamingContent) {
             return streamingContent;
         }
@@ -51,12 +47,56 @@
         return message.content;
     }
 
-    function persistedReasoning(message: Message): string {
+    function persistedReasoning(message: ChatMessage): string {
         if (streamingId === message.id && streamingReasoning) {
             return streamingReasoning;
         }
 
         return message.meta?.reasoning ?? '';
+    }
+
+    function attachmentUrl(attachmentId: number): string {
+        return `/chats/${chatId}/attachments/${attachmentId}`;
+    }
+
+    async function deleteAttachment(messageId: number, attachmentId: number) {
+        if (deletingId !== null) {
+            return;
+        }
+
+        if (attachmentId < 1) {
+            window.alert('El adjunto aún se está guardando. Espera a que termine la respuesta del asistente.');
+            return;
+        }
+
+        if (!confirm('¿Quitar este adjunto del historial?')) {
+            return;
+        }
+
+        deletingId = attachmentId;
+
+        try {
+            const response = await fetch(attachmentUrl(attachmentId), {
+                method: 'DELETE',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-XSRF-TOKEN': xsrfToken(),
+                },
+                credentials: 'same-origin',
+            });
+
+            if (response.status !== 204 && !response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            onAttachmentRemoved?.(messageId, attachmentId);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'No se pudo quitar el adjunto';
+            window.alert(message);
+        } finally {
+            deletingId = null;
+        }
     }
 
     async function copyCode(event: MouseEvent) {
@@ -122,6 +162,47 @@
                 </div>
             {:else}
                 <div class="whitespace-pre-wrap">{messageContent(message)}</div>
+            {/if}
+
+            {#if (message.attachments?.length ?? 0) > 0}
+                <ul class="mt-3 space-y-2 border-t border-[var(--color-border)]/40 pt-2 text-xs">
+                    {#each message.attachments ?? [] as attachment (attachment.id)}
+                        <li class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0 space-y-1">
+                                {#if attachment.kind === 'image'}
+                                    <a href={attachmentUrl(attachment.id)} target="_blank" rel="noopener noreferrer">
+                                        <img
+                                            src={attachmentUrl(attachment.id)}
+                                            alt={attachment.original_name}
+                                            class="max-h-40 max-w-full rounded-lg border border-[var(--color-border)] object-contain"
+                                            loading="lazy"
+                                        />
+                                    </a>
+                                {/if}
+                                <p class="truncate font-medium">{attachment.original_name}</p>
+                                <p class="opacity-70">{formatByteSize(attachment.byte_size)}</p>
+                                <a
+                                    class="underline opacity-90 hover:opacity-100"
+                                    href={attachmentUrl(attachment.id)}
+                                    download={attachment.original_name}
+                                >
+                                    Descargar
+                                </a>
+                            </div>
+                            <button
+                                type="button"
+                                class="shrink-0 opacity-80 hover:opacity-100 disabled:opacity-40"
+                                disabled={deletingId === attachment.id || attachment.id < 1}
+                                title={attachment.id < 1
+                                    ? 'Espera a que termine de enviarse el mensaje para quitar el adjunto del historial'
+                                    : undefined}
+                                onclick={() => deleteAttachment(message.id, attachment.id)}
+                            >
+                                {deletingId === attachment.id ? '…' : 'Quitar'}
+                            </button>
+                        </li>
+                    {/each}
+                </ul>
             {/if}
 
             {#if message.status === 'streaming' && streamingId !== message.id}
