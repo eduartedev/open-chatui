@@ -1,6 +1,6 @@
 use app::models::{
-    Chat, ChatPolicy, ChatSettings, Message, MessagePolicy, MessageRole, MessageStatus, Provider, ProviderCapabilities,
-    ProviderDriver, ProviderPolicy, User,
+    Attachment, AttachmentKind, AttachmentPolicy, Chat, ChatPolicy, ChatSettings, Message, MessagePolicy, MessageRole,
+    MessageStatus, Provider, ProviderCapabilities, ProviderDriver, ProviderPolicy, User,
 };
 use laravel::db;
 use laravel::prelude::*;
@@ -148,6 +148,67 @@ async fn provider_models_json_round_trips(_app: Application) -> laravel::Result<
 
     let reloaded = Provider::find_or_fail(provider.id).await?;
     assert_eq!(reloaded.models.0, vec!["gpt-4o".to_string(), "gpt-4o-mini".to_string()]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn attachment_factory_creates_owned_attachment(_app: Application) -> laravel::Result<()> {
+    let chat = Chat::factory().create().await?;
+    let message = Message::factory().for_(Message::chat, &chat).create().await?;
+    let attachment = Attachment::factory()
+        .for_(Attachment::message, &message)
+        .for_(Attachment::chat, &chat)
+        .create()
+        .await?;
+
+    assert_eq!(attachment.message_id, message.id);
+    assert_eq!(attachment.chat_id, chat.id);
+    assert_eq!(attachment.kind, AttachmentKind::Text);
+    assert!(!attachment.storage_path.is_empty());
+    assert!(!attachment.original_name.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn attachment_policy_allows_owner_and_hides_others(_app: Application) -> laravel::Result<()> {
+    let owner = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let chat = Chat::factory().recycle(&owner).create().await?;
+    let message = Message::factory().for_(Message::chat, &chat).create().await?;
+    let attachment = Attachment::factory()
+        .for_(Attachment::message, &message)
+        .for_(Attachment::chat, &chat)
+        .create()
+        .await?;
+
+    assert!(owner.can(AttachmentPolicy::view, &attachment).await?);
+    assert!(!other.can(AttachmentPolicy::view, &attachment).await?);
+    assert!(owner.can(AttachmentPolicy::delete, &attachment).await?);
+    assert!(!other.can(AttachmentPolicy::delete, &attachment).await?);
+    assert!(owner.can(AttachmentPolicy::create, &chat).await?);
+    assert!(!other.can(AttachmentPolicy::create, &chat).await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deleting_a_chat_cascades_to_attachments(app: Application) -> laravel::Result<()> {
+    let chat = Chat::factory().create().await?;
+    let message = Message::factory().for_(Message::chat, &chat).create().await?;
+    let attachment = Attachment::factory()
+        .for_(Attachment::message, &message)
+        .for_(Attachment::chat, &chat)
+        .create()
+        .await?;
+
+    chat.delete().await?;
+
+    app.assert_database_missing("attachments", json!({ "id": attachment.id }))
+        .await;
+    app.assert_database_missing("messages", json!({ "id": message.id }))
+        .await;
 
     Ok(())
 }

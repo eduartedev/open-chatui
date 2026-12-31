@@ -4,7 +4,7 @@ use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, mod
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Message, Provider, User};
+use crate::models::{Attachment, Message, Provider, User};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, db::Json)]
 pub struct ChatSettings {
@@ -36,6 +36,8 @@ pub struct Chat {
     pub provider: BelongsTo<Provider>,
     #[has_many]
     pub messages: HasMany<Message>,
+    #[has_many]
+    pub attachments: HasMany<Attachment>,
 }
 
 pub struct ChatPolicy;
