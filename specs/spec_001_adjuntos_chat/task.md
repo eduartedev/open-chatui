@@ -110,31 +110,31 @@ Marcar `[x]` solo cuando se cumpla su línea **Hecho cuando:**.
 
 ## Fase E — Historial, descarga y borrado
 
-- [ ] **T15 — Props Inertia del Show con metadatos de adjuntos**
+- [x] **T15 — Props Inertia del Show con metadatos de adjuntos**
   - RF: RF-17, RF-24
   - Depende de: T08
   - Cada mensaje incluye `{ id, original_name, kind, byte_size }`. Sin `storage_path`, sin `extracted_text`, sin bytes, sin `api_key`.
   - Hecho cuando: `GET /chats/{id}` Inertia tiene los metadatos y no contiene `storage_path` ni `extracted_text`; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T16 — `attachments::show` descarga o previsualiza**
+- [x] **T16 — `attachments::show` descarga o previsualiza**
   - RF: RF-18, RF-22, RF-23, RF-24
   - Depende de: T02, T15
   - Sub-recurso autorizado. Dueño: 200 y bytes. Ajeno: 404. Disco privado; no URL pública `/storage`.
   - Hecho cuando: el dueño descarga un adjunto y obtiene los mismos bytes; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T17 — `attachments::destroy` borra un adjunto**
+- [x] **T17 — `attachments::destroy` borra un adjunto**
   - RF: RF-19, RF-22, RF-23
   - Depende de: T13, T16
   - Borrar fila y archivo. Un turno posterior no incluye ese `extracted_text` ni esa imagen en la petición al modelo. Ajeno: 404.
   - Hecho cuando: tras `DELETE`, el disco fake ya no tiene el archivo y el siguiente envío al fake del provider no incluye ese contenido; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T18 — Borrar chat limpia archivos de adjuntos**
+- [x] **T18 — Borrar chat limpia archivos de adjuntos**
   - RF: RF-20
   - Depende de: T16
   - Al borrar el chat, cascade de filas y borrado de bytes en disco. Descarga posterior: 404.
   - Hecho cuando: tras borrar el chat, `attachments::show` responde 404 y el disco fake no conserva el archivo; `cargo test` y `npm run types:check` en verde.
 
-- [ ] **T19 — Aislamiento con `AUTH_REQUIRED=true`**
+- [x] **T19 — Aislamiento con `AUTH_REQUIRED=true`**
   - RF: RF-22, RF-23
   - Depende de: T16, T17
   - En `tests/auth_toggle.rs` (o `tests/attachments.rs`): usuario no dueño no ve ni borra adjuntos ajenos.

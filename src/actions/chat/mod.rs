@@ -1,5 +1,6 @@
 mod accept_attachments;
 mod build_user_content;
+pub mod purge_attachment_storage;
 mod send_message;
 
 pub use accept_attachments::{

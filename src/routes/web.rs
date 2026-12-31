@@ -27,6 +27,8 @@ pub fn routes(route: &mut Router) {
             .post("/chats/{chat}/messages", chats::messages::store)
             .middleware(Timeout::after(30.minutes()))
             .middleware(LimitUploads::megabytes(220));
+        route.get("/chats/{chat}/attachments/{attachment}", chats::attachments::show);
+        route.delete("/chats/{chat}/attachments/{attachment}", chats::attachments::destroy);
 
         route.prefix("/settings").group(|route| {
             route.post("/providers/discover-models", providers::discover_models);

@@ -1,4 +1,6 @@
+pub mod attachments;
 pub mod messages;
+mod show_props;
 
 use laravel::auth::Auth;
 use laravel::inertia::{self, Page, props};
@@ -6,7 +8,9 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::Sometimes;
 
-use crate::models::{Chat, ChatPolicy, ChatSettings, Provider, User};
+use crate::models::{Attachment, Chat, ChatPolicy, ChatSettings, Provider, User};
+
+use self::show_props::messages_for_show;
 use crate::support::owner::current_owner;
 
 #[laravel::auth::page(home)]
@@ -55,6 +59,12 @@ pub async fn show(auth: Auth<User>, chat: Chat) -> laravel::Result<Page> {
         .await?;
 
     let messages = chat.messages().order_by(crate::models::Message::id.asc()).get().await?;
+    let attachments = Attachment::query()
+        .filter(Attachment::chat_id.eq(chat.id))
+        .order_by(Attachment::id.asc())
+        .get()
+        .await?;
+    let messages = messages_for_show(messages, attachments);
 
     Ok(inertia::render(
         "Chats/Show",
@@ -168,6 +178,7 @@ pub async fn destroy(auth: Auth<User>, chat: Chat) -> laravel::Result<Redirect> 
     let owner = current_owner(auth).await?;
     owner.authorize(ChatPolicy::delete, &chat).await?;
 
+    crate::actions::chat::purge_attachment_storage::delete_chat_attachment_files(&chat).await?;
     chat.delete().await?;
 
     Ok(redirect!(index))
